@@ -1,4 +1,4 @@
-Inverse Finance is a protocol that allows users to deposit stablecoins and earn yields, which then will be used to invest in a more volatile asset such as ETH or WBTC. This is achieved by aggregating users’ deposited stablecoins into a vault such as the yDAI vault, then a keeper harvests the yield every day and swaps the stablecoin yields into the target asset via Uniswap.
+Inverse Finance's base protocol allows users to deposit stablecoins and earn yields, which then will be used to invest in a more volatile asset such as ETH or WBTC. This is achieved by aggregating users’ deposited stablecoins into a vault such as the yDAI vault, then a keeper harvests the yield every day and swaps the stablecoin yields into the target asset via Uniswap.
 
 The key directories to look at are `vaults`, `strats` and `harvester`. The vault is where users deposit and withdraw their underlying and yield assets. Strats stands for strategies and they are the strategies the protocol uses to generate yields. For example, it is using Compound, Harvest, Yearn and YCredit as yield strategies. Harvester is the interface to harvest yields from the vaults and then swap them for yield assets (ETH, WBTC, YFI).
 
@@ -8,7 +8,7 @@ In the following guide, we will use the Yearn strategy.
 
 Users can deposit stablecoins to Inverse Finance’s vault by calling the method `deposit` in `Vault.sol`, which does the following
 
-1. It checks that the current total supply + deposit amount does not breach depositLimit.
+1. It checks that the current total supply + deposit amount does not breach `depositLimit`.
 
 ```solidity
 if (depositLimit > 0) {
@@ -69,7 +69,7 @@ Users are entitled to receive dividends in the vault’s target asset by calling
 accumulativeDividendOf(_owner).sub(withdrawnDividends[_owner]);
 ````
 
-A user’s accumulative dividend is calculated by. The vault is inherited from the contract `DividenToken.sol` and follows the ERC-1726 standard. The reason why the dividend per share has to be magnified by a constant magnitude is to avoid rounding errors for small numbers ([See this post for more information](https://weka.medium.com/dividend-bearing-tokens-on-ethereum-42d01c710657)). The purpose storage `magnifiedDividendCorrections` is to account for a user’s balance change. When a user’s balance updates in the vault, his dividend should remain the same. However, the computed value of “dividend per share x user balance“ has changed as a result of user balance change. Dividend correction is introduced to counter the change in user balance.
+A user’s accumulative dividend is calculated by multiplying his magnified dividend per share by his balance and then adjust for dividend corrections. The vault is inherited from the contract `DividenToken.sol` and follows the ERC-1726 standard. The reason why the dividend per share has to be magnified by a constant `magnitude` is to avoid rounding errors for small numbers ([See this post for more information](https://weka.medium.com/dividend-bearing-tokens-on-ethereum-42d01c710657)). The purpose of storage `magnifiedDividendCorrections` is to account for a user’s balance change. When a user’s balance is updated in the vault, his dividend should remain the same. However, the computed value of “dividend per share x user balance“ has changed as a result of user balance change. Dividend correction is introduced to counter the change in user balance.
 
 ```solidity
 magnifiedDividendPerShare.mul(balanceOf(_owner)).toInt256Safe().add(magnifiedDividendCorrections[_owner]).toUint256Safe() / magnitude;
@@ -143,4 +143,8 @@ The harvester calls the harvester contract every day in order to achieve dollar-
 ### Strategies
 
 Inverse Finance uses different strategies to generate yields and each contract is an interface to an underlying protocol such as Yearn or Compound. Each contract has standardized methods `invest`, `divest` and `calcTotalValue` so that the vault contract can interact with each strategy interchangeably.
+
+### Reference
+
+https://0xkowloon.substack.com/p/dissecting-the-inverse-finance-protocol
 
