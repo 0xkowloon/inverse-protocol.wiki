@@ -94,3 +94,53 @@ There are two other methods to pay attention to, namely `setStrat` and `harvest`
 ```solidity
 uint prevTotalValue = strat.calcTotalValue();
 strat.divest(prevTotalValue);
+```
+
+2. It transfers the underlying asset to the new strategy contract and invests in the new strategy.
+
+```solidity
+underlying.safeTransfer(address(strat_), underlying.balanceOf(address(this)));
+strat_.invest();
+```
+
+I will talk about harvesting yields in the next section.
+
+### Harvester.sol
+
+The purpose of this contract is to harvest yields generated from the vault and to swap the yields for the target assets through a decentralized exchange. It is done by calling the method `harvestVault`, which internally calls the vault’s method `harvest`.
+
+1. It harvests from the vault.
+
+```solidity
+uint afterFee = vault.harvest(amount);
+```
+
+2. It checks the time elapsed since the last harvest calculates the vault’s token generating rate.
+
+```solidity
+uint durationSinceLastHarvest = block.timestamp.sub(vault.lastDistribution());
+ratePerToken[vault] = afterFee.mul(10**(36-from.decimals())).div(vault.totalSupply()).div(durationSinceLastHarvest);
+````
+
+3. It swaps the yields for the target asset by calling Uniswap router’s method `swapExactTokensForTokens`. This is a standard method name/signature for most decentralized exchanges so the router should be interchangeable.
+
+```solidity
+IERC20Detailed from = vault.underlying();
+IERC20 to = vault.target();
+from.approve(address(router), afterFee);
+uint received = router.swapExactTokensForTokens(afterFee, outMin, path, address(this), deadline)[path.length-1];
+```
+
+4. Finally, it distributes the received target asset to the vault.
+
+```solidity
+to.approve(address(vault), received);
+vault.distribute(received);
+```
+
+The harvester calls the harvester contract every day in order to achieve dollar-cost averaging.
+
+### Strategies
+
+Inverse Finance uses different strategies to generate yields and each contract is an interface to an underlying protocol such as Yearn or Compound. Each contract has standardized methods `invest`, `divest` and `calcTotalValue` so that the vault contract can interact with each strategy interchangeably.
+
