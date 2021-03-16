@@ -1,0 +1,96 @@
+Inverse Finance is a protocol that allows users to deposit stablecoins and earn yields, which then will be used to invest in a more volatile asset such as ETH or WBTC. This is achieved by aggregating users’ deposited stablecoins into a vault such as the yDAI vault, then a keeper harvests the yield every day and swaps the stablecoin yields into the target asset via Uniswap.
+
+The key directories to look at are `vaults`, `strats` and `harvester`. The vault is where users deposit and withdraw their underlying and yield assets. Strats stands for strategies and they are the strategies the protocol uses to generate yields. For example, it is using Compound, Harvest, Yearn and YCredit as yield strategies. Harvester is the interface to harvest yields from the vaults and then swap them for yield assets (ETH, WBTC, YFI).
+
+In the following guide, we will use the Yearn strategy.
+
+### Vault.sol
+
+Users can deposit stablecoins to Inverse Finance’s vault by calling the method `deposit` in `Vault.sol`, which does the following
+
+1. It checks that the current total supply + deposit amount does not breach depositLimit.
+
+```solidity
+if (depositLimit > 0) {
+  // if deposit limit is 0, then there is no deposit limit
+  require(totalSupply().add(amount) <= depositLimit);
+}
+```
+
+2. It transfers the underlying asset from the user to the strategy contract
+
+```solidity
+underlying.safeTransferFrom(msg.sender, address(strat), amount);
+```
+
+3. It invests in Yearn’s vault. There is a buffer amount in the strategy contract, so the underlying asset is only transferred every time it is greater than the buffer.
+
+```solidity
+uint balance = underlying.balanceOf(address(this));
+if (balance > buffer) {
+  uint max = yToken.availableDepositLimit();
+  if(max > 0) {
+    yToken.deposit(Math.min(balance - buffer, max)); 
+  }
+}
+```
+
+4. It mints vault tokens for the user as a right to claim his deposit and yield in the future.
+
+```solidity
+_mint(msg.sender, amount);
+````
+
+Similarly, a user can withdraw his deposit by calling `withdraw`.
+
+1. It burns the vault tokens.
+
+```solidity
+_burn(msg.sender, amount);
+````
+
+2. It divests the withdrawal amount from the strategy contract.
+
+```solidity
+strat.divest(amount);
+````
+
+3. It sends the user back his underlying asset.
+
+```solidity
+underlying.safeTransfer(msg.sender, amount);
+```
+
+Users are entitled to receive dividends in the vault’s target asset by calling `claim`
+
+1. It checks the user’s withdrawable dividends, which is the user’s accumulative dividends minus the user’s withdrawn dividends.
+
+```solidity
+accumulativeDividendOf(_owner).sub(withdrawnDividends[_owner]);
+````
+
+A user’s accumulative dividend is calculated by. The vault is inherited from the contract `DividenToken.sol` and follows the ERC-1726 standard. The reason why the dividend per share has to be magnified by a constant magnitude is to avoid rounding errors for small numbers ([See this post for more information](https://weka.medium.com/dividend-bearing-tokens-on-ethereum-42d01c710657)). The purpose storage `magnifiedDividendCorrections` is to account for a user’s balance change. When a user’s balance updates in the vault, his dividend should remain the same. However, the computed value of “dividend per share x user balance“ has changed as a result of user balance change. Dividend correction is introduced to counter the change in user balance.
+
+```solidity
+magnifiedDividendPerShare.mul(balanceOf(_owner)).toInt256Safe().add(magnifiedDividendCorrections[_owner]).toUint256Safe() / magnitude;
+````
+
+3. It updates the user’s withdrawn dividend
+
+```solidity
+withdrawnDividends[user] = withdrawnDividends[user].add(_withdrawableDividend);
+````
+
+4. It transfers the yield asset to the user
+
+```solidity
+target.safeTransfer(user, _withdrawableDividend);
+```
+
+There are two other methods to pay attention to, namely `setStrat` and `harvest`. `setStrat` can only be called by the timelock address and by doing this changes the vault’s yield strategy to a new one.
+
+1. It divests from the current vault.
+
+```solidity
+uint prevTotalValue = strat.calcTotalValue();
+strat.divest(prevTotalValue);
